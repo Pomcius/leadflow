@@ -1,0 +1,238 @@
+{
+  "name": "LeadFlow - Inquiry Intake",
+  "nodes": [
+    {
+      "id": "eb6bf89d-626d-44bd-8526-454b894bc873",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-1400, -360],
+      "parameters": {
+        "width": 460,
+        "height": 300,
+        "content": "## LeadFlow inquiry intake\n\nBridges an external website form (not the built-in /inquire page) into LeadFlow.\n\n1. Webhook receives the raw submission\n2. Validate & Normalize checks required fields, consent, and an optional shared secret\n3. Create Lead calls LeadFlow's own POST /api/inquiries endpoint\n4. That single call already runs AI analysis, creates the draft, and logs activity server-side - this workflow never calls an AI provider directly, so no AI keys ever need to live in n8n\n5. Notify Owner sends an email that a new lead is awaiting approval in the dashboard\n\nThe customer NEVER receives an automated email from this workflow. Sending only ever happens after a human approves the draft inside the LeadFlow dashboard."
+      }
+    },
+    {
+      "id": "3f84dc79-7a94-4bef-a7f6-4ea6ca938c85",
+      "name": "Inquiry Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-1180, -60],
+      "webhookId": "leadflow-inquiry",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "leadflow-inquiry",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "035a4bc1-1d67-4c18-bbb3-35a78c3f398d",
+      "name": "Validate & Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-940, -60],
+      "parameters": {
+        "jsCode": "const body = $input.item.json.body ?? $input.item.json;\nconst headers = $input.item.json.headers ?? {};\n\n// Optional shared secret so random callers can't post directly to this\n// webhook. Set N8N_WEBHOOK_SECRET as an n8n environment variable and send\n// it back as the X-LeadFlow-Secret header from your website form/proxy.\nconst expectedSecret = $env.N8N_WEBHOOK_SECRET;\nif (expectedSecret && headers['x-leadflow-secret'] !== expectedSecret) {\n  return [{ json: { valid: false, status: 401, error: 'Unauthorized: missing or invalid webhook secret.' } }];\n}\n\nconst required = ['fullName', 'email', 'serviceRequested', 'budgetRange', 'timeline', 'message'];\nconst missing = required.filter((field) => !body[field] || String(body[field]).trim() === '');\n\nif (missing.length > 0) {\n  return [{ json: { valid: false, status: 400, error: `Missing required field(s): ${missing.join(', ')}` } }];\n}\n\nif (body.consent !== true && body.consent !== 'true') {\n  return [{ json: { valid: false, status: 400, error: 'Consent is required before this inquiry can be processed.' } }];\n}\n\nreturn [{\n  json: {\n    valid: true,\n    payload: {\n      fullName: String(body.fullName).trim(),\n      email: String(body.email).trim(),\n      company: body.company ? String(body.company).trim() : '',\n      phone: body.phone ? String(body.phone).trim() : '',\n      serviceRequested: String(body.serviceRequested).trim(),\n      budgetRange: String(body.budgetRange).trim(),\n      timeline: String(body.timeline).trim(),\n      message: String(body.message).trim(),\n      consent: true,\n      honeypot: body.honeypot ? String(body.honeypot) : ''\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "61ee16bf-5d4e-497e-8b1e-29cee021ba57",
+      "name": "Is Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-700, -60],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "d0f0e5b1-2f34-4f8a-9f3f-6a4b2b6a1a11",
+              "leftValue": "={{$json.valid}}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f7a53f69-2fe2-4f1a-be17-e0ba37ad1b7b",
+      "name": "Create Lead in LeadFlow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-460, -160],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LEADFLOW_API_BASE_URL}}/api/inquiries",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": { "response": { "response": { "neverError": true } } }
+      }
+    },
+    {
+      "id": "a736abcf-009a-4ec1-9b75-1ea347ac5c48",
+      "name": "Note: no AI keys here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-460, -400],
+      "parameters": {
+        "width": 340,
+        "height": 200,
+        "content": "### Why there's no AI node here\n\nPOST /api/inquiries on the LeadFlow server already saves the lead, runs the configured AI provider (Claude/OpenAI/demo simulator), validates the structured output against a Zod schema with a safe fallback, and creates the response draft - all server-side. Duplicating that here would mean putting AI provider keys in n8n, which we deliberately avoid."
+      }
+    },
+    {
+      "id": "c7de04ab-0d57-4e44-847d-d91fee177e17",
+      "name": "Created Successfully?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-220, -160],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "9f6f2f0a-2a34-4a9f-8b4e-1c9a5b0a2b22",
+              "leftValue": "={{$json.ok}}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4c67a3c7-b6b4-4e7c-994b-a54b5b5ba9ad",
+      "name": "Notify Owner (Email)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [20, -260],
+      "parameters": {
+        "fromEmail": "={{$env.OWNER_NOTIFICATION_FROM_EMAIL}}",
+        "toEmail": "={{$env.OWNER_NOTIFICATION_EMAIL}}",
+        "subject": "=New LeadFlow inquiry awaiting approval: {{$json.data.lead.fullName}}",
+        "emailFormat": "text",
+        "text": "=A new inquiry from {{$json.data.lead.fullName}} ({{$json.data.lead.email}}) has been analyzed and a draft reply is ready for your review.\n\nService: {{$json.data.lead.serviceRequested}}\nLead quality: {{$json.data.lead.analysis.leadQuality}}\nUrgency: {{$json.data.lead.analysis.urgency}}\n\nReview and approve the response here:\n{{$env.LEADFLOW_API_BASE_URL}}/dashboard/leads/{{$json.data.lead.id}}\n\nNothing is sent to the customer until you approve it in the dashboard.",
+        "options": {}
+      },
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_YOUR_SMTP_CREDENTIAL_ID",
+          "name": "LeadFlow SMTP (configure manually)"
+        }
+      }
+    },
+    {
+      "id": "19f01095-3ce0-4d87-bf82-1bf066d0d02d",
+      "name": "Respond: Created",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [260, -260],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, leadId: $json.data.lead.id, status: $json.data.lead.status } }}",
+        "options": { "responseCode": 201 }
+      }
+    },
+    {
+      "id": "003157d9-57eb-4f7b-9a0f-822f45f3375e",
+      "name": "Respond: Create Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [20, -60],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: $json.error } }}",
+        "options": { "responseCode": 502 }
+      }
+    },
+    {
+      "id": "062c3e56-4ca9-40a0-a4bf-d1a7a3afa5e1",
+      "name": "Respond: Invalid Submission",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [-460, 80],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: $json.error } }}",
+        "options": { "responseCode": "={{$json.status || 400}}" }
+      }
+    },
+    {
+      "id": "aa572cdd-3a2d-4649-92b5-d7132a9a2acb",
+      "name": "Required credentials & env vars",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-1400, 40],
+      "parameters": {
+        "width": 460,
+        "height": 360,
+        "content": "### Required environment variables (n8n instance settings)\n- LEADFLOW_API_BASE_URL - e.g. https://your-leadflow-app.vercel.app\n- N8N_WEBHOOK_SECRET - optional shared secret checked against the X-LeadFlow-Secret header\n- OWNER_NOTIFICATION_EMAIL - business owner's inbox\n- OWNER_NOTIFICATION_FROM_EMAIL - the address the notification is sent from\n\n### Required credentials\n- SMTP credential attached to the \"Notify Owner (Email)\" node (Settings > Credentials > SMTP). Swap this node for Slack/Teams/etc. if you prefer another channel.\n\n### Nodes that need manual configuration\n- Notify Owner (Email): attach your SMTP credential\n- Inquiry Webhook: after activating, copy its production URL into your external website form's submit handler"
+      }
+    },
+    {
+      "id": "88c44109-e962-4649-8461-cec7ef8eeb11",
+      "name": "Webhook setup & testing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-1400, 440],
+      "parameters": {
+        "width": 460,
+        "height": 320,
+        "content": "### Webhook setup\n1. Import this workflow, then open the \"Inquiry Webhook\" node and click \"Listen for test event\" to get the test URL, or activate the workflow to get the production URL.\n2. Point your external form's POST request at that URL.\n\n### Expected request body (JSON)\n{ \"fullName\", \"email\", \"company\", \"phone\", \"serviceRequested\", \"budgetRange\", \"timeline\", \"message\", \"consent\": true, \"honeypot\": \"\" }\n\n### Expected response\n201 { ok: true, leadId, status } on success\n400/401 { ok: false, error } on validation/auth failure\n502 { ok: false, error } if LeadFlow's own API rejected the submission\n\n### Testing safely\nUse the n8n \"Listen for test event\" mode with curl/Postman against a LeadFlow instance running in demo mode - no real AI or email keys are required for LeadFlow to accept and process the test inquiry."
+      }
+    },
+    {
+      "id": "cf25aca7-085e-495a-83b6-a27a28bbe4c1",
+      "name": "No customer email is ever auto-sent",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [20, 40],
+      "parameters": {
+        "width": 300,
+        "height": 160,
+        "content": "This workflow only notifies the BUSINESS OWNER that a draft is ready. It never emails the customer. Sending the customer's reply requires an explicit human approval inside the LeadFlow dashboard."
+      }
+    }
+  ],
+  "connections": {
+    "Inquiry Webhook": {
+      "main": [[{ "node": "Validate & Normalize", "type": "main", "index": 0 }]]
+    },
+    "Validate & Normalize": {
+      "main": [[{ "node": "Is Valid?", "type": "main", "index": 0 }]]
+    },
+    "Is Valid?": {
+      "main": [
+        [{ "node": "Create Lead in LeadFlow", "type": "main", "index": 0 }],
+        [{ "node": "Respond: Invalid Submission", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create Lead in LeadFlow": {
+      "main": [[{ "node": "Created Successfully?", "type": "main", "index": 0 }]]
+    },
+    "Created Successfully?": {
+      "main": [
+        [{ "node": "Notify Owner (Email)", "type": "main", "index": 0 }],
+        [{ "node": "Respond: Create Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notify Owner (Email)": {
+      "main": [[{ "node": "Respond: Created", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

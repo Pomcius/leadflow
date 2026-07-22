@@ -1,26 +1,112 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f7f7f5;
+  --surface: #ffffff;
+  --surface-muted: #f0f0ee;
+  --border: #e3e3df;
+  --border-strong: #cfcfc9;
+  --foreground: #1b1b18;
+  --foreground-muted: #63635c;
+  --accent: #22417a;
+  --accent-hover: #1a3462;
+  --accent-foreground: #ffffff;
+  --accent-soft: #e8edf6;
+  --danger: #b3261e;
+  --danger-soft: #fbeceb;
+  --success: #1f7a4d;
+  --success-soft: #e8f5ee;
+  --warning: #92600a;
+  --warning-soft: #fbf1de;
+  --focus-ring: #22417a;
+}
+
+.dark {
+  --background: #121210;
+  --surface: #1a1a17;
+  --surface-muted: #212120;
+  --border: #333330;
+  --border-strong: #47473f;
+  --foreground: #f1f1ec;
+  --foreground-muted: #a3a39a;
+  --accent: #7fa2e0;
+  --accent-hover: #9bb7e8;
+  --accent-foreground: #0f1a2e;
+  --accent-soft: #1c2a41;
+  --danger: #f2a29c;
+  --danger-soft: #3a1d1a;
+  --success: #7fd6a7;
+  --success-soft: #163526;
+  --warning: #f0c975;
+  --warning-soft: #392b0f;
+  --focus-ring: #7fa2e0;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-foreground: var(--foreground);
+  --color-foreground-muted: var(--foreground-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  border-color: var(--border);
+}
+
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Subtle workflow-inspired texture: a faint dotted rule used sparingly
+   behind section headers, not as a decorative background. */
+.workflow-rule {
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 8px 8px;
 }
